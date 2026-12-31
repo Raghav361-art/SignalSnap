@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from sqlalchemy import DateTime, ForeignKey, Integer, String
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -37,6 +38,11 @@ class Lead(Base):
         String(20),
         nullable=False,
         index=True,
+    )
+
+    score_breakdown: Mapped[dict[str, int] | None] = mapped_column(
+        JSONB,
+        nullable=True,
     )
 
     status: Mapped[str] = mapped_column(

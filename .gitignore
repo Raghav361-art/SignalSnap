@@ -16,6 +16,7 @@ ENV/
 # Environment / secrets
 .env
 .env.*
+!.env.example
 
 # Backend private docs
 backend/api.md
@@ -34,4 +35,5 @@ backend/user.md
 start.sh
 
 Dockerfile
+!backend/Dockerfile
 docker-compose.dev.yaml

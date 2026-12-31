@@ -39,16 +39,58 @@ async function _load(id) {
   }
 }
 
+const BREAKDOWN_LABELS = {
+  visited_pricing_page: 'Visited pricing page',
+  unique_pages: 'Unique pages viewed',
+  time_on_site: 'Time on site',
+  returning_visitor: 'Returning visitor',
+  inactivity_decay: 'Inactivity decay',
+};
+
+function _formatBreakdownLabel(key) {
+  if (BREAKDOWN_LABELS[key]) return BREAKDOWN_LABELS[key];
+  return key.replace(/_/g, ' ').replace(/^\w/, c => c.toUpperCase());
+}
+
+function _renderBreakdownCard(breakdown) {
+  const entries = breakdown && typeof breakdown === 'object'
+    ? Object.entries(breakdown)
+    : [];
+
+  return `
+    <div class="card">
+      <div class="card-header"><span class="card-title">Score Breakdown</span></div>
+      <div class="card-body">
+        ${entries.length > 0 ? `
+          <div class="meta-list">
+            ${entries.map(([key, value]) => {
+              const num = Number(value) || 0;
+              const signed = num > 0 ? `+${num}` : `${num}`;
+              const color = num < 0
+                ? 'var(--color-danger)'
+                : 'var(--color-intent-high)';
+              return `
+                <div class="meta-item">
+                  <span class="meta-label">${utils.escapeHtml(_formatBreakdownLabel(key))}</span>
+                  <span class="meta-value cell-mono" style="color:${color};font-weight:600">${signed}</span>
+                </div>`;
+            }).join('')}
+          </div>`
+        : `<div style="font-size:var(--text-xs);color:var(--color-text-tertiary)">No breakdown recorded for this lead.</div>`}
+      </div>
+    </div>`;
+}
+
 function _renderDetail(lead, id) {
   const v = lead.visitor || {};
   const sessions = (v.sessions || []).sort((a, b) => new Date(b.start_time) - new Date(a.start_time));
   const events = (v.events || []).sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
 
-  // Score gauge
+  // Score gauge (aligned with backend HIGH_INTENT_THRESHOLD=30, MEDIUM_INTENT_THRESHOLD=10)
   const scoreMax = 50;
   const scorePct = Math.min(100, Math.max(0, (lead.score / scoreMax) * 100));
   let scoreColor = 'var(--color-intent-low)';
-  if (lead.score >= 20) scoreColor = 'var(--color-intent-high)';
+  if (lead.score >= 30) scoreColor = 'var(--color-intent-high)';
   else if (lead.score >= 10) scoreColor = 'var(--color-intent-medium)';
 
   return `
@@ -70,6 +112,9 @@ function _renderDetail(lead, id) {
             <div style="margin-top:var(--space-3)">${ui.intentBadge(lead.intent_level)}</div>
           </div>
         </div>
+
+        <!-- Score breakdown -->
+        ${_renderBreakdownCard(lead.score_breakdown)}
 
         <!-- Lead info -->
         <div class="card">

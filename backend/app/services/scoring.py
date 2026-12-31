@@ -10,6 +10,18 @@ from app.models.session import Session
 from app.models.visitor import Visitor
 
 
+HIGH_INTENT_THRESHOLD = 30
+MEDIUM_INTENT_THRESHOLD = 10
+
+
+def get_intent_level(score: int) -> str:
+    if score >= HIGH_INTENT_THRESHOLD:
+        return "high"
+    if score >= MEDIUM_INTENT_THRESHOLD:
+        return "medium"
+    return "low"
+
+
 def _ensure_utc(value: datetime) -> datetime:
     if value.tzinfo is None:
         return value.replace(tzinfo=timezone.utc)
@@ -19,9 +31,12 @@ def _ensure_utc(value: datetime) -> datetime:
 async def calculate_intent_score(
     db: AsyncSession,
     visitor_id: str,
+    now: datetime | None = None,
 ) -> dict:
     """
     Calculate the visitor's current intent score.
+
+    `now` can be passed explicitly for deterministic scoring and tests.
     """
 
     event_result = await db.execute(
@@ -85,12 +100,13 @@ async def calculate_intent_score(
     last_event = events[-1] if events else None
 
     if last_event is not None and visitor is not None:
-        now = datetime.now(timezone.utc)
+        current_time = _ensure_utc(now) if now is not None else datetime.now(timezone.utc)
         last_timestamp = _ensure_utc(last_event.timestamp)
 
-        hours_since_event = (
-            now - last_timestamp
-        ).total_seconds() / 3600
+        hours_since_event = max(
+            0.0,
+            (current_time - last_timestamp).total_seconds() / 3600,
+        )
 
         decay = int(hours_since_event)
 
@@ -98,12 +114,7 @@ async def calculate_intent_score(
             raw_score = max(0, raw_score - decay)
             breakdown["inactivity_decay"] = -decay
 
-    if raw_score >= 30:
-        intent_level = "high"
-    elif raw_score >= 10:
-        intent_level = "medium"
-    else:
-        intent_level = "low"
+    intent_level = get_intent_level(raw_score)
 
     return {
         "score": raw_score,

@@ -24,6 +24,7 @@ class LeadBase(BaseModel):
         ge=0,
     )
     intent_level: IntentLevel
+    score_breakdown: dict[str, int] | None = None
     status: LeadStatus = "new"
 
 

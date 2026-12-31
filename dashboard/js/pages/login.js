@@ -14,7 +14,9 @@ export function render() {
     <div class="login-page">
       <div class="login-card card">
         <div class="login-header">
-          <div class="nav-brand-logo">S</div>
+          <div class="nav-brand-logo" aria-hidden="true">
+            <img src="assets/logo.svg" alt="SignalSnap" width="40" height="40" />
+          </div>
           <div class="login-title" id="login-title">Sign in to SignalSnap</div>
           <div class="login-subtitle" id="login-subtitle">Enter your credentials to continue</div>
         </div>

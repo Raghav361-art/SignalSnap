@@ -163,7 +163,7 @@ const ui = (() => {
   function scoreBar(score, max = 50) {
     const pct = Math.min(100, Math.max(0, (score / max) * 100));
     let color = 'var(--color-intent-low)';
-    if (score >= 20) color = 'var(--color-intent-high)';
+    if (score >= 30) color = 'var(--color-intent-high)';
     else if (score >= 10) color = 'var(--color-intent-medium)';
     return `<div class="score-bar"><div class="score-bar-fill" style="width:${pct}%;background:${color}"></div></div>`;
   }

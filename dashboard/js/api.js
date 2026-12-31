@@ -111,10 +111,23 @@ const api = (() => {
 
   /* ---- typed endpoints ------------------------------------------ */
 
+  function _toQuery(params = {}) {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+    });
+    const str = qs.toString();
+    return str ? `?${str}` : '';
+  }
+
   const getStats       = () => get('/stats');
-  const getVisitors    = () => get('/visitors');
+  const getDeals       = () => get('/deals');
+  const createDeal     = (payload) => post('/deals', payload);
+  const updateDeal     = (id, payload) => patch('/deals/' + id, payload);
+  const deleteDeal     = (id) => del('/deals/' + id);
+  const getVisitors    = (params = {}) => get('/visitors' + _toQuery(params));
   const getVisitor     = (anonId) => get('/visitors/' + encodeURIComponent(anonId));
-  const getLeads       = () => get('/leads');
+  const getLeads       = (params = {}) => get('/leads' + _toQuery(params));
   const getLead        = (id) => get('/leads/' + id);
   const updateLeadStatus = (id, status) => patch('/leads/' + id + '/status', { status });
   const getHealth      = () => get('/health');
@@ -127,7 +140,8 @@ const api = (() => {
     setBase, getBase, setToken, getToken, clearAuth, isAuthenticated,
     request, get, post, patch, del,
     login, register,
-    getStats, getVisitors, getVisitor, getLeads, getLead,
+    getStats, getDeals, createDeal, updateDeal, deleteDeal,
+    getVisitors, getVisitor, getLeads, getLead,
     updateLeadStatus, getHealth, trackEvents,
   };
 })();

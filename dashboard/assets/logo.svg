@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="SignalSnap logo">
+  <!-- Four rounded snap-corner brackets -->
+  <path d="M12 24V18a6 6 0 0 1 6-6h6" stroke="#20242D" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M40 12h6a6 6 0 0 1 6 6v6" stroke="#20242D" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M52 40v6a6 6 0 0 1-6 6h-6" stroke="#20242D" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M24 52h-6a6 6 0 0 1-6-6v-6" stroke="#20242D" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Accent dot -->
+  <circle cx="32" cy="12" r="3.4" fill="#6B9B83"/>
+  <!-- Signal pulse wave -->
+  <path d="M10 32h11l5.5-11 7 22 5.5-11H54" stroke="#647CA6" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

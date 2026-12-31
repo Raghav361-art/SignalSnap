@@ -1,7 +1,7 @@
 from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
-from app.routers import health, leads, stats, track, visitors, auth
+from app.routers import auth, deals, health, leads, stats, track, visitors
 from app.dependencies import get_current_user
 from app.models.user import User
 
@@ -23,6 +23,7 @@ app.add_middleware(
 
 app.include_router(health.router)
 app.include_router(track.router)
+app.include_router(deals.router)
 app.include_router(leads.router)
 app.include_router(visitors.router)
 app.include_router(stats.router)

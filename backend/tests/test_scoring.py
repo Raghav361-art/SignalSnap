@@ -4,7 +4,13 @@ from datetime import datetime, timedelta, timezone
 from app.models.event import Event
 from app.models.session import Session
 from app.models.visitor import Visitor
-from app.services.scoring import calculate_intent_score
+from app.services.routing import format_slack_message
+from app.services.scoring import (
+    HIGH_INTENT_THRESHOLD,
+    MEDIUM_INTENT_THRESHOLD,
+    calculate_intent_score,
+    get_intent_level,
+)
 
 
 class FakeResult:
@@ -175,3 +181,88 @@ async def test_returning_visitor_adds_eight_points():
         result["breakdown"]["returning_visitor"]
         == 8
     )
+
+
+@pytest.mark.asyncio
+async def test_inactivity_decay_reduces_score_with_explicit_now():
+    last_time = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+    now = last_time + timedelta(hours=5)
+
+    db = FakeDB(
+        events=[
+            make_event(
+                "https://example.com/pricing",
+                last_time,
+            )
+        ],
+        sessions=[],
+        visitor=Visitor(
+            anonymous_id="v_test",
+            first_seen=last_time,
+            last_seen=last_time,
+        ),
+    )
+
+    result = await calculate_intent_score(
+        db,
+        "v_test",
+        now=now,
+    )
+
+    # pricing (+10) + 1 unique page (+2) - 5h inactivity (-5) = 7
+    assert result["breakdown"]["inactivity_decay"] == -5
+    assert result["score"] == 7
+    assert result["intent_level"] == "low"
+
+
+@pytest.mark.asyncio
+async def test_inactivity_decay_clamps_score_at_zero():
+    last_time = datetime(2026, 1, 1, 0, 0, tzinfo=timezone.utc)
+    now = last_time + timedelta(hours=48)
+
+    db = FakeDB(
+        events=[
+            make_event(
+                "https://example.com/pricing",
+                last_time,
+            )
+        ],
+        sessions=[],
+        visitor=Visitor(
+            anonymous_id="v_test",
+            first_seen=last_time,
+            last_seen=last_time,
+        ),
+    )
+
+    result = await calculate_intent_score(
+        db,
+        "v_test",
+        now=now,
+    )
+
+    assert result["breakdown"]["inactivity_decay"] == -48
+    assert result["score"] == 0
+    assert result["intent_level"] == "low"
+
+
+def test_intent_thresholds_consistent():
+    assert get_intent_level(HIGH_INTENT_THRESHOLD) == "high"
+    assert get_intent_level(HIGH_INTENT_THRESHOLD - 1) == "medium"
+    assert get_intent_level(MEDIUM_INTENT_THRESHOLD) == "medium"
+    assert get_intent_level(MEDIUM_INTENT_THRESHOLD - 1) == "low"
+
+
+def test_slack_message_matches_intent_level():
+    high_msg = format_slack_message(
+        {"visitor_id": "v_1", "score": 35, "intent": "high"},
+        ["/pricing"],
+    )
+    assert high_msg.startswith("*High Intent Lead Detected*")
+
+    med_msg = format_slack_message(
+        {"visitor_id": "v_2", "score": 20, "intent": "medium"},
+        ["/pricing"],
+    )
+    assert med_msg.startswith("*Medium Intent Lead Detected*")
+    assert "High Intent Lead Detected" not in med_msg

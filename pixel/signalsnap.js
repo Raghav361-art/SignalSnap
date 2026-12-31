@@ -59,12 +59,16 @@
     debug:         false,
   };
 
-  var _queue      = [];
-  var _anonId     = '';
-  var _sessionId  = '';
-  var _flushTimer = null;
-  var _initialized = false;
-  var _flushing   = false;
+  var _queue           = [];
+  var _anonId          = '';
+  var _sessionId       = '';
+  var _flushTimer      = null;
+  var _initialized     = false;
+  var _flushing        = false;
+  var _lastTrackedUrl  = '';
+  var _historyPatched  = false;
+  var _origPushState   = null;
+  var _origReplaceState = null;
 
   /* ---- public ---------------------------------------------------- */
 
@@ -84,15 +88,15 @@
     _anonId    = getOrSet(localStorage,   'ss_anon_id',    function () { return 'v_' + uuid(); });
     _sessionId = getOrSet(sessionStorage,  'ss_session_id', function () { return 's_' + uuid(); });
 
+    _lastTrackedUrl = '';
     _initialized = true;
 
     // Periodic flush
+    if (_flushTimer) clearInterval(_flushTimer);
     _flushTimer = setInterval(flush, _cfg.flushInterval);
 
     // Flush on tab hide / close
-    document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'hidden') flush();
-    });
+    document.addEventListener('visibilitychange', _onVisibilityChange);
     window.addEventListener('beforeunload', flush);
 
     // Auto page-view
@@ -151,34 +155,64 @@
   function getQueueLength()  { return _queue.length; }
 
   function destroy() {
-    if (_flushTimer) clearInterval(_flushTimer);
+    if (_flushTimer) {
+      clearInterval(_flushTimer);
+      _flushTimer = null;
+    }
+    document.removeEventListener('visibilitychange', _onVisibilityChange);
+    window.removeEventListener('beforeunload', flush);
+    _unpatchHistory();
     flush();
+    _lastTrackedUrl = '';
     _initialized = false;
   }
 
   /* ---- internal --------------------------------------------------- */
 
+  function _onVisibilityChange() {
+    if (document.visibilityState === 'hidden') flush();
+  }
+
   function _trackPageView() {
+    var url = location.href.substring(0, 2048);
+    if (url === _lastTrackedUrl) return;
+    _lastTrackedUrl = url;
     track('page_view');
   }
 
   function _patchHistory() {
+    if (_historyPatched) return;
+
     // Intercept pushState / replaceState to track SPA navigation
-    var origPush    = history.pushState;
-    var origReplace = history.replaceState;
+    _origPushState    = history.pushState;
+    _origReplaceState = history.replaceState;
 
     history.pushState = function () {
-      origPush.apply(this, arguments);
+      _origPushState.apply(this, arguments);
       _trackPageView();
     };
 
     history.replaceState = function () {
-      origReplace.apply(this, arguments);
+      _origReplaceState.apply(this, arguments);
       _trackPageView();
     };
 
     window.addEventListener('popstate', _trackPageView);
     window.addEventListener('hashchange', _trackPageView);
+    _historyPatched = true;
+  }
+
+  function _unpatchHistory() {
+    if (!_historyPatched) return;
+
+    if (_origPushState) history.pushState = _origPushState;
+    if (_origReplaceState) history.replaceState = _origReplaceState;
+    _origPushState = null;
+    _origReplaceState = null;
+
+    window.removeEventListener('popstate', _trackPageView);
+    window.removeEventListener('hashchange', _trackPageView);
+    _historyPatched = false;
   }
 
   function _send(batch, attempt) {

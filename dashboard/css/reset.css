@@ -1,5 +1,5 @@
 /* ================================================================
-   SignalSnap — CSS Reset
+   SignalSnap — Reset & Atmospheric Background
    ================================================================ */
 
 *, *::before, *::after {
@@ -22,6 +22,22 @@ html {
 
 body {
   min-height: 100vh;
+  position: relative;
+  overflow-x: hidden;
+  background:
+    radial-gradient(900px 600px at 12% 8%, rgba(100, 124, 166, 0.11), transparent 62%),
+    radial-gradient(800px 520px at 88% 18%, rgba(107, 155, 131, 0.08), transparent 60%),
+    radial-gradient(900px 600px at 60% 92%, rgba(233, 234, 232, 0.72), transparent 65%),
+    var(--color-bg);
+  background-attachment: fixed;
+}
+
+[data-theme="dark"] body {
+  background:
+    radial-gradient(900px 600px at 12% 8%, rgba(100, 124, 166, 0.14), transparent 62%),
+    radial-gradient(800px 520px at 88% 18%, rgba(107, 155, 131, 0.09), transparent 60%),
+    var(--color-bg);
+  background-attachment: fixed;
 }
 
 h1, h2, h3, h4, h5, h6 {
@@ -73,25 +89,34 @@ ul, ol { list-style: none; }
 
 /* Scrollbar */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
 }
 ::-webkit-scrollbar-track {
   background: var(--scrollbar-track);
 }
 ::-webkit-scrollbar-thumb {
   background: var(--scrollbar-thumb);
-  border-radius: 3px;
+  border-radius: 999px;
 }
 
 /* Selection */
 ::selection {
-  background: var(--color-primary);
-  color: var(--color-primary-text);
+  background: rgba(100, 124, 166, 0.22);
+  color: var(--color-text);
 }
 
 /* Remove default search decorations */
 input[type="search"]::-webkit-search-decoration,
 input[type="search"]::-webkit-search-cancel-button {
   -webkit-appearance: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

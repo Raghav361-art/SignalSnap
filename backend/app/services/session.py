@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.session import Session
@@ -25,7 +25,12 @@ async def find_or_create_session(
     timestamp: datetime,
 ) -> tuple[Session, bool]:
     """
-    Find the visitor's current session or create a new one.
+    Find the visitor's most recent session or create a new one.
+
+    Looking up by visitor_id (rather than the browser's client_session_id)
+    ensures that after a 30-minute idle timeout the visitor stays on the
+    newly generated server session even while the browser continues sending
+    its original session_id.
 
     Returns:
         (session, is_new)
@@ -34,19 +39,23 @@ async def find_or_create_session(
     timestamp = _ensure_utc(timestamp)
 
     result = await db.execute(
-        select(Session).where(
-            Session.session_id == client_session_id,
-            Session.visitor_id == visitor_id,
+        select(Session)
+        .where(Session.visitor_id == visitor_id)
+        .order_by(
+            func.coalesce(Session.end_time, Session.start_time).desc(),
+            Session.id.desc(),
         )
+        .limit(1)
     )
-    session = result.scalar_one_or_none()
+    session = result.scalars().first()
 
     if session is not None:
         # end_time represents the latest known activity for the session.
-        last_activity = session.end_time or session.start_time
+        last_activity = _ensure_utc(session.end_time or session.start_time)
 
         if timestamp - last_activity <= SESSION_TIMEOUT:
-            session.end_time = timestamp
+            if timestamp > last_activity:
+                session.end_time = timestamp
             await db.flush()
             return session, False
 

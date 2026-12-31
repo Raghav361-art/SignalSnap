@@ -7,6 +7,8 @@ import ui from '../components.js';
 import utils from '../utils.js';
 
 let _visitors = [];
+let _total = 0;
+let _pages = 1;
 let _search = '';
 let _sort = 'last_seen';
 let _sortDir = 'desc';
@@ -24,7 +26,7 @@ export async function render() {
       <div class="page-actions">
         <div class="input-group">
           <span class="input-icon">${ui.icons.search}</span>
-          <input class="input" type="search" id="visitors-search" placeholder="Search visitors…" aria-label="Search visitors" />
+          <input class="input" type="search" id="visitors-search" placeholder="Search visitors…" aria-label="Search visitors" value="${utils.escapeHtml(_search)}" />
         </div>
         <button class="btn btn-secondary btn-sm" id="visitors-refresh" aria-label="Refresh">${ui.icon('refresh')}</button>
       </div>
@@ -32,9 +34,9 @@ export async function render() {
     <div id="visitors-body">${ui.loading('Loading visitors…')}</div>`;
 
   document.getElementById('visitors-search').addEventListener('input', utils.debounce(e => {
-    _search = e.target.value.toLowerCase();
+    _search = e.target.value.trim();
     _page = 1;
-    _renderTable();
+    _load();
   }));
   document.getElementById('visitors-refresh').addEventListener('click', _load);
   _load();
@@ -45,7 +47,17 @@ async function _load() {
   if (!body) return;
 
   try {
-    _visitors = await api.getVisitors();
+    const res = await api.getVisitors({
+      page: _page,
+      limit: PER_PAGE,
+      search: _search,
+      sort: _sort,
+      sort_dir: _sortDir,
+    });
+    _visitors = Array.isArray(res) ? res : (res.items || []);
+    _total = Array.isArray(res) ? res.length : (res.total ?? _visitors.length);
+    _pages = Array.isArray(res) ? 1 : (res.pages ?? 1);
+    _page = Array.isArray(res) ? 1 : (res.page ?? _page);
     _renderTable();
   } catch (err) {
     body.innerHTML = ui.errorPanel(err);
@@ -54,48 +66,14 @@ async function _load() {
   }
 }
 
-function _filtered() {
-  let list = _visitors;
-  if (_search) {
-    list = list.filter(v =>
-      (v.anonymous_id || '').toLowerCase().includes(_search) ||
-      (v.company || '').toLowerCase().includes(_search) ||
-      (v.country || '').toLowerCase().includes(_search) ||
-      (v.ip || '').toLowerCase().includes(_search)
-    );
-  }
-
-  // Sort
-  list = [...list].sort((a, b) => {
-    let av, bv;
-    switch (_sort) {
-      case 'last_seen':   av = new Date(a.last_seen); bv = new Date(b.last_seen); break;
-      case 'first_seen':  av = new Date(a.first_seen); bv = new Date(b.first_seen); break;
-      case 'sessions':    av = (a.sessions || []).length; bv = (b.sessions || []).length; break;
-      case 'events':      av = (a.events || []).length; bv = (b.events || []).length; break;
-      case 'anonymous_id':av = a.anonymous_id; bv = b.anonymous_id; break;
-      case 'company':     av = a.company || ''; bv = b.company || ''; break;
-      default:            av = 0; bv = 0;
-    }
-    if (typeof av === 'string') {
-      const cmp = av.localeCompare(bv);
-      return _sortDir === 'asc' ? cmp : -cmp;
-    }
-    return _sortDir === 'asc' ? av - bv : bv - av;
-  });
-
-  return list;
-}
-
 function _renderTable() {
   const body = document.getElementById('visitors-body');
   if (!body) return;
-  const filtered = _filtered();
-  const p = ui.paginate(filtered, _page, PER_PAGE);
 
-  document.getElementById('visitors-count').textContent = `${utils.formatNumber(filtered.length)} visitors`;
+  const countEl = document.getElementById('visitors-count');
+  if (countEl) countEl.textContent = `${utils.formatNumber(_total)} visitors`;
 
-  if (filtered.length === 0) {
+  if (_visitors.length === 0) {
     body.innerHTML = `<div class="page-content">${_search ? ui.emptyState('No matches', 'Try a different search term') : ui.emptyState('No visitors yet', 'Set up the tracking pixel to start collecting data')}</div>`;
     return;
   }
@@ -113,13 +91,13 @@ function _renderTable() {
           <th data-sortable="company" ${_sort === 'company' ? `aria-sort="${_sortDir === 'asc' ? 'ascending' : 'descending'}"` : ''}>Company ${sortIcon('company')}</th>
           <th>Country</th>
           <th>IP</th>
-          <th data-sortable="sessions" ${_sort === 'sessions' ? `aria-sort="${_sortDir === 'asc' ? 'ascending' : 'descending'}"` : ''}>Sessions ${sortIcon('sessions')}</th>
-          <th data-sortable="events" ${_sort === 'events' ? `aria-sort="${_sortDir === 'asc' ? 'ascending' : 'descending'}"` : ''}>Events ${sortIcon('events')}</th>
+          <th>Sessions</th>
+          <th>Events</th>
           <th data-sortable="first_seen" ${_sort === 'first_seen' ? `aria-sort="${_sortDir === 'asc' ? 'ascending' : 'descending'}"` : ''}>First Seen ${sortIcon('first_seen')}</th>
           <th data-sortable="last_seen" ${_sort === 'last_seen' ? `aria-sort="${_sortDir === 'asc' ? 'ascending' : 'descending'}"` : ''}>Last Seen ${sortIcon('last_seen')}</th>
         </tr></thead>
         <tbody>
-          ${p.items.map(v => `
+          ${_visitors.map(v => `
             <tr class="clickable" data-href="#/visitors/${encodeURIComponent(v.anonymous_id)}">
               <td class="cell-mono" style="max-width:180px"><span class="truncate" style="display:block">${utils.escapeHtml(v.anonymous_id)}</span></td>
               <td>${utils.escapeHtml(v.company || '—')}</td>
@@ -133,7 +111,7 @@ function _renderTable() {
         </tbody>
       </table>
     </div>
-    ${ui.paginationControls(p.page, p.pages)}`;
+    ${ui.paginationControls(_page, _pages)}`;
 
   // Sort handlers
   body.querySelectorAll('th[data-sortable]').forEach(th => {
@@ -142,13 +120,13 @@ function _renderTable() {
       if (_sort === col) { _sortDir = _sortDir === 'asc' ? 'desc' : 'asc'; }
       else { _sort = col; _sortDir = 'desc'; }
       _page = 1;
-      _renderTable();
+      _load();
     });
   });
 
   // Pagination handlers
   const prevBtn = body.querySelector('[data-pg-prev]');
   const nextBtn = body.querySelector('[data-pg-next]');
-  if (prevBtn) prevBtn.addEventListener('click', () => { _page--; _renderTable(); });
-  if (nextBtn) nextBtn.addEventListener('click', () => { _page++; _renderTable(); });
+  if (prevBtn) prevBtn.addEventListener('click', () => { if (_page > 1) { _page--; _load(); } });
+  if (nextBtn) nextBtn.addEventListener('click', () => { if (_page < _pages) { _page++; _load(); } });
 }

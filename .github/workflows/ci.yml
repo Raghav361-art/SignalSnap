@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main, improvements]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: postgresql+asyncpg://postgres:test@localhost:5432/signalsnap
+      JWT_SECRET_KEY: ci-test-secret-key-not-for-production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Run pytest
+        run: uv run pytest -v
+
+  frontend-and-scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Syntax-check JavaScript
+        run: |
+          node --check pixel/signalsnap.js
+          for f in dashboard/js/*.js dashboard/js/pages/*.js; do
+            node --check "$f"
+          done
+
+      - name: Syntax-check shell scripts
+        run: |
+          bash -n setup.sh
+          bash -n run.sh
+          sh -n backend/docker/entrypoint.sh

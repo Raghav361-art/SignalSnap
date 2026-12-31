@@ -12,6 +12,27 @@ from sqlalchemy import select
 logger = logging.getLogger(__name__)
 
 
+def format_slack_message(
+    payload: dict,
+    recent_pages: list[str],
+) -> str:
+    intent = str(payload.get("intent") or "low").lower()
+    if intent == "high":
+        header = "*High Intent Lead Detected*"
+    else:
+        header = f"*{intent.capitalize()} Intent Lead Detected*"
+
+    return (
+        f"{header}\n\n"
+        f"Company: {payload.get('company') or 'Unknown'}\n"
+        f"Country: {payload.get('country') or 'Unknown'}\n"
+        f"Pages: {', '.join(recent_pages) or 'N/A'}\n"
+        f"Score: *{payload['score']}*\n"
+        f"Intent: *{intent}*\n"
+        f"Visitor: `{payload['visitor_id']}`"
+    )
+
+
 async def _send_slack(
     payload: dict,
     recent_pages: list[str],
@@ -21,15 +42,7 @@ async def _send_slack(
     if not webhook_url:
         return
 
-    text = (
-        "*High Intent Lead Detected*\n\n"
-        f"Company: {payload.get('company') or 'Unknown'}\n"
-        f"Country: {payload.get('country') or 'Unknown'}\n"
-        f"Pages: {', '.join(recent_pages) or 'N/A'}\n"
-        f"Score: *{payload['score']}*\n"
-        f"Intent: *{payload['intent']}*\n"
-        f"Visitor: `{payload['visitor_id']}`"
-    )
+    text = format_slack_message(payload, recent_pages)
 
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:

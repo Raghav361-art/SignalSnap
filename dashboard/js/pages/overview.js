@@ -55,11 +55,14 @@ async function _load() {
   if (!body) return;
 
   try {
-    const [stats, visitors, leads] = await Promise.all([
+    const [stats, visitorsRes, leadsRes] = await Promise.all([
       api.getStats(),
-      api.getVisitors(),
-      api.getLeads(),
+      api.getVisitors({ page: 1, limit: 8 }),
+      api.getLeads({ page: 1, limit: 8 }),
     ]);
+
+    const visitors = Array.isArray(visitorsRes) ? visitorsRes : (visitorsRes.items || []);
+    const leads = Array.isArray(leadsRes) ? leadsRes : (leadsRes.items || []);
 
     body.innerHTML = _renderDashboard(stats, visitors, leads);
   } catch (err) {

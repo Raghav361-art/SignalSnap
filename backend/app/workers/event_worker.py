@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timezone
 from typing import Any
@@ -14,13 +15,15 @@ from app.models.event import Event
 from app.models.visitor import Visitor
 from app.schemas.tracking import QueuedEvent
 from app.services.enrichment import enrich_visitor
-from app.services.lead import process_lead
+from app.services.lead import decay_lead_scores, process_lead
 from app.services.session import (
     find_or_create_session,
     update_session_metrics,
 )
 
 logger = logging.getLogger(__name__)
+
+SCORE_DECAY_INTERVAL_SECONDS = 3600
 
 
 def timestamp_to_datetime(timestamp: int) -> datetime:
@@ -196,13 +199,43 @@ async def process_queued_event(
             event=event,
         )
 
+async def _run_score_decay_loop() -> None:
+    """
+    Periodically recalculate existing lead scores so inactivity decay applies
+    even for leads that stop generating new events.
+    """
+
+    while True:
+        try:
+            async with AsyncSessionLocal() as db:
+                updated = await decay_lead_scores(db)
+                if updated > 0:
+                    await db.commit()
+                    logger.info(
+                        "[worker] updated %d lead score(s) for inactivity decay",
+                        updated,
+                    )
+        except Exception:
+            logger.exception("[worker] failed running score decay pass")
+
+        await asyncio.sleep(SCORE_DECAY_INTERVAL_SECONDS)
+
+
 async def run_worker() -> None:
     """
-    Start the Redis event consumer.
+    Start the Redis event consumer and periodic score decay loop.
     """
 
     logger.info("[worker] starting SignalSnap event worker")
 
-    await consume_events(
-        process_queued_event,
-    )
+    decay_task = asyncio.create_task(_run_score_decay_loop())
+    try:
+        await consume_events(
+            process_queued_event,
+        )
+    finally:
+        decay_task.cancel()
+        try:
+            await decay_task
+        except asyncio.CancelledError:
+            pass

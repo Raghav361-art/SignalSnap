@@ -9,6 +9,8 @@ import utils from '../utils.js';
 const STATUSES = ['new', 'contacted', 'qualified', 'lost'];
 
 let _leads = [];
+let _total = 0;
+let _pages = 1;
 let _view = 'table'; // 'table' | 'kanban'
 let _search = '';
 let _filterStatus = '';
@@ -17,6 +19,7 @@ let _sort = 'created_at';
 let _sortDir = 'desc';
 let _page = 1;
 const PER_PAGE = 20;
+const KANBAN_LIMIT = 100;
 
 export async function render() {
   const content = document.getElementById('page-content');
@@ -29,17 +32,17 @@ export async function render() {
       <div class="page-actions">
         <div class="input-group">
           <span class="input-icon">${ui.icons.search}</span>
-          <input class="input" type="search" id="leads-search" placeholder="Search leads…" aria-label="Search leads" />
+          <input class="input" type="search" id="leads-search" placeholder="Search leads…" aria-label="Search leads" value="${utils.escapeHtml(_search)}" />
         </div>
         <select class="input select" id="leads-filter-status" aria-label="Filter by status" style="width:auto;min-width:120px">
           <option value="">All Statuses</option>
-          ${STATUSES.map(s => `<option value="${s}">${s}</option>`).join('')}
+          ${STATUSES.map(s => `<option value="${s}" ${_filterStatus === s ? 'selected' : ''}>${s}</option>`).join('')}
         </select>
         <select class="input select" id="leads-filter-intent" aria-label="Filter by intent" style="width:auto;min-width:120px">
           <option value="">All Intents</option>
-          <option value="high">High</option>
-          <option value="medium">Medium</option>
-          <option value="low">Low</option>
+          <option value="high" ${_filterIntent === 'high' ? 'selected' : ''}>High</option>
+          <option value="medium" ${_filterIntent === 'medium' ? 'selected' : ''}>Medium</option>
+          <option value="low" ${_filterIntent === 'low' ? 'selected' : ''}>Low</option>
         </select>
         <div class="flex gap-2">
           <button class="btn btn-secondary btn-sm ${_view === 'table' ? 'active' : ''}" id="leads-view-table" aria-label="Table view" style="border-color:${_view === 'table' ? 'var(--color-primary)' : ''}">${ui.icon('list')}</button>
@@ -51,19 +54,19 @@ export async function render() {
     <div id="leads-body">${ui.loading('Loading leads…')}</div>`;
 
   document.getElementById('leads-search').addEventListener('input', utils.debounce(e => {
-    _search = e.target.value.toLowerCase(); _page = 1; _renderView();
+    _search = e.target.value.trim(); _page = 1; _load();
   }));
   document.getElementById('leads-filter-status').addEventListener('change', e => {
-    _filterStatus = e.target.value; _page = 1; _renderView();
+    _filterStatus = e.target.value; _page = 1; _load();
   });
   document.getElementById('leads-filter-intent').addEventListener('change', e => {
-    _filterIntent = e.target.value; _page = 1; _renderView();
+    _filterIntent = e.target.value; _page = 1; _load();
   });
   document.getElementById('leads-view-table').addEventListener('click', () => {
-    _view = 'table'; _renderView(); _updateViewBtns();
+    _view = 'table'; _page = 1; _updateViewBtns(); _load();
   });
   document.getElementById('leads-view-kanban').addEventListener('click', () => {
-    _view = 'kanban'; _renderView(); _updateViewBtns();
+    _view = 'kanban'; _page = 1; _updateViewBtns(); _load();
   });
   document.getElementById('leads-refresh').addEventListener('click', _load);
   _load();
@@ -81,42 +84,25 @@ async function _load() {
   if (!body) return;
 
   try {
-    _leads = await api.getLeads();
+    const res = await api.getLeads({
+      page: _view === 'kanban' ? 1 : _page,
+      limit: _view === 'kanban' ? KANBAN_LIMIT : PER_PAGE,
+      search: _search,
+      status: _filterStatus,
+      intent_level: _filterIntent,
+      sort: _sort,
+      sort_dir: _sortDir,
+    });
+    _leads = Array.isArray(res) ? res : (res.items || []);
+    _total = Array.isArray(res) ? res.length : (res.total ?? _leads.length);
+    _pages = Array.isArray(res) ? 1 : (res.pages ?? 1);
+    _page = Array.isArray(res) ? 1 : (res.page ?? _page);
     _renderView();
   } catch (err) {
     body.innerHTML = `<div class="page-content">${ui.errorPanel(err)}</div>`;
     const retryBtn = body.querySelector('.error-panel button');
     if (retryBtn) retryBtn.addEventListener('click', _load);
   }
-}
-
-function _filtered() {
-  let list = _leads;
-  if (_search) {
-    list = list.filter(l =>
-      (l.visitor_id || '').toLowerCase().includes(_search) ||
-      (l.company || '').toLowerCase().includes(_search) ||
-      (l.country || '').toLowerCase().includes(_search)
-    );
-  }
-  if (_filterStatus) list = list.filter(l => l.status === _filterStatus);
-  if (_filterIntent) list = list.filter(l => l.intent_level === _filterIntent);
-  return list;
-}
-
-function _sorted(list) {
-  return [...list].sort((a, b) => {
-    let av, bv;
-    switch (_sort) {
-      case 'score':      av = a.score; bv = b.score; break;
-      case 'intent_level': av = { high: 3, medium: 2, low: 1 }[a.intent_level] || 0; bv = { high: 3, medium: 2, low: 1 }[b.intent_level] || 0; break;
-      case 'status':     av = a.status; bv = b.status; break;
-      case 'visitor_id': av = a.visitor_id; bv = b.visitor_id; break;
-      case 'created_at': default: av = new Date(a.created_at); bv = new Date(b.created_at); break;
-    }
-    if (typeof av === 'string') return _sortDir === 'asc' ? av.localeCompare(bv) : bv.localeCompare(av);
-    return _sortDir === 'asc' ? av - bv : bv - av;
-  });
 }
 
 function _renderView() {
@@ -127,13 +113,11 @@ function _renderView() {
 function _renderTable() {
   const body = document.getElementById('leads-body');
   if (!body) return;
-  const filtered = _sorted(_filtered());
-  const p = ui.paginate(filtered, _page, PER_PAGE);
 
   const countEl = document.getElementById('leads-count');
-  if (countEl) countEl.textContent = `${utils.formatNumber(filtered.length)} leads`;
+  if (countEl) countEl.textContent = `${utils.formatNumber(_total)} leads`;
 
-  if (filtered.length === 0) {
+  if (_leads.length === 0) {
     body.innerHTML = `<div class="page-content">${_search || _filterStatus || _filterIntent ? ui.emptyState('No matches', 'Try different filters') : ui.emptyState('No leads yet', 'Leads are created when visitors reach the scoring threshold')}</div>`;
     return;
   }
@@ -156,7 +140,7 @@ function _renderTable() {
           <th data-sortable="created_at">Created ${sortIcon('created_at')}</th>
         </tr></thead>
         <tbody>
-          ${p.items.map(l => `
+          ${_leads.map(l => `
             <tr class="clickable" data-href="#/leads/${l.id}">
               <td class="cell-mono" style="max-width:180px"><span class="truncate" style="display:block">${utils.escapeHtml(l.visitor_id)}</span></td>
               <td>${utils.escapeHtml(l.company || '—')}</td>
@@ -172,7 +156,7 @@ function _renderTable() {
         </tbody>
       </table>
     </div>
-    ${ui.paginationControls(p.page, p.pages)}`;
+    ${ui.paginationControls(_page, _pages)}`;
 
   // Sort
   body.querySelectorAll('th[data-sortable]').forEach(th => {
@@ -180,28 +164,31 @@ function _renderTable() {
       const col = th.dataset.sortable;
       if (_sort === col) _sortDir = _sortDir === 'asc' ? 'desc' : 'asc';
       else { _sort = col; _sortDir = 'desc'; }
-      _page = 1; _renderTable();
+      _page = 1; _load();
     });
   });
 
   // Pagination
   const prevBtn = body.querySelector('[data-pg-prev]');
   const nextBtn = body.querySelector('[data-pg-next]');
-  if (prevBtn) prevBtn.addEventListener('click', () => { _page--; _renderTable(); });
-  if (nextBtn) nextBtn.addEventListener('click', () => { _page++; _renderTable(); });
+  if (prevBtn) prevBtn.addEventListener('click', () => { if (_page > 1) { _page--; _load(); } });
+  if (nextBtn) nextBtn.addEventListener('click', () => { if (_page < _pages) { _page++; _load(); } });
 }
 
 function _renderKanban() {
   const body = document.getElementById('leads-body');
   if (!body) return;
-  const filtered = _filtered();
 
   const countEl = document.getElementById('leads-count');
-  if (countEl) countEl.textContent = `${utils.formatNumber(filtered.length)} leads`;
+  if (countEl) {
+    countEl.textContent = _total > _leads.length
+      ? `${utils.formatNumber(_leads.length)} of ${utils.formatNumber(_total)} leads`
+      : `${utils.formatNumber(_total)} leads`;
+  }
 
   const byStatus = {};
   STATUSES.forEach(s => { byStatus[s] = []; });
-  filtered.forEach(l => {
+  _leads.forEach(l => {
     if (byStatus[l.status]) byStatus[l.status].push(l);
     else byStatus.new.push(l);
   });

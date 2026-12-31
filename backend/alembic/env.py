@@ -10,9 +10,11 @@ from app.config import settings
 from app.database import Base
 
 # Import every model so Alembic can discover all tables.
+from app.models.deal import Deal  # noqa: F401
 from app.models.event import Event  # noqa: F401
 from app.models.lead import Lead  # noqa: F401
 from app.models.session import Session  # noqa: F401
+from app.models.user import User  # noqa: F401
 from app.models.visitor import Visitor  # noqa: F401
 
 
